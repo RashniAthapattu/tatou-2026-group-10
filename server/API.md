@@ -17,6 +17,7 @@
 - [get-version](#get-version) — **GET** `/api/get-version/<link>`
 - [get-watermarking_methods](#get-watermarking-methods) — **GET** `/api/get-watermarking-methods`
 - [healthz](#healthz) — **GET** `/healthz`
+- [identify-document](#identify-document) — **POST** `/api/identify-document/<int:document_id>`
 - [list-all-versions](#list-all-versions) — **GET** `/api/list-all-versions`
 - [list-documents](#list-documents) — **GET** `/api/list-documents`
 - [list-versions](#list-versions)
@@ -348,6 +349,47 @@ This endpoint reads information contain in a pdf document's watermark with the p
 **Specification**
  * The endpoint MUST return the secret read in the document.
 
+## identify-document
+
+**Path**
+`POST /api/identify-document/<int:document_id>`
+
+**Description**  
+This endpoint reads the watermark of an uploaded PDF and returns the versions of the given document that it matches.
+
+**Parameters** (sent as `multipart/form-data`)
+```json
+{
+    "file": <pdf file>,
+    "method": <string>,
+    "key": <string>,
+    "position": <string> (optional)
+}
+```
+
+**Return**
+```json
+{
+    "documentid": <int>,
+    "method": <string>,
+    "secret": <string>,
+    "matches": [
+        {
+            "versionid": <int>,
+            "intended_for": <string>
+        }
+    ]
+}
+```
+
+**Specification**
+ * The identify-document endpoint MUST require authentication and return 401 without a valid token.
+ * The endpoint MUST return the same 404 error when the document does not exist and when it belongs to another user.
+ * The endpoint MUST return 405 when `method` is not a registered watermarking method.
+ * The endpoint MUST return 400 when `file`, `method` or `key` is missing, or when `file` is not a PDF.
+ * The endpoint MUST return 413 when the uploaded file exceeds the maximum allowed size of 20 MB.
+ * The endpoint MUST only include a version in `matches` if it belongs to the given document, uses the same method, and has exactly the same secret as the one read from the file.
+ * The endpoint MUST return the same generic 422 error for a wrong key and for a file without a watermark, without revealing internal details.
 
    ## create-watermark
  
