@@ -43,7 +43,6 @@ from watermarking_method import (
 )
 from add_after_eof import AddAfterEOF
 from hidden_comment_watermark import HiddenCommentWatermark
-from unsafe_bash_bridge_append_eof import UnsafeBashBridgeAppendEOF
 from metadata_watermark import MetadataWatermark
 from invisible_text_watermark import InvisibleTextWatermark
 # --------------------
@@ -52,7 +51,6 @@ from invisible_text_watermark import InvisibleTextWatermark
 
 METHODS: Dict[str, WatermarkingMethod] = {
     AddAfterEOF.name: AddAfterEOF(),
-    UnsafeBashBridgeAppendEOF.name: UnsafeBashBridgeAppendEOF(),
     MetadataWatermark.name: MetadataWatermark(),
     InvisibleTextWatermark.name: InvisibleTextWatermark(),
     HiddenCommentWatermark.name: HiddenCommentWatermark(),

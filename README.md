@@ -41,6 +41,7 @@ From the root of the directory:
 cp sample.env .env
 
 # Edit .env and pick the passwords you want
+# SECRET_KEY must be set, for example with: openssl rand -hex 32
 
 # Rebuild the docker image and deploy the containers
 docker compose up --build -d
@@ -107,7 +108,6 @@ source_paths = [
 also_copy = [
 	"src/watermarking_utils.py",
 	"src/watermarking_method.py",
-	"src/unsafe_bash_bridge_append_eof.py",
 ]
 pytest_add_cli_args_test_selection = ["test/mutation/"]
 on_dependency_change = "rerun"
@@ -172,7 +172,7 @@ The operational security work focused on threat modelling, failed-login monitori
 
 - Failed login attempts are recorded in application logs, with a warning generated after three failed attempts for the same email address within five minutes.
 - The database port published through Docker Compose was removed to reduce direct database exposure through a host-published port.
-- A command-injection weakness in the bash-bridge-eof watermarking method was addressed by replacing the shell-based approach with direct Python PDF processing.
+- A command-injection weakness in the bash-bridge-eof watermarking method was addressed by removing the method.
 - The FLAG_2 incident was documented, the flag was rotated, and the server was redeployed.
 
 Artifacts and evidence:
