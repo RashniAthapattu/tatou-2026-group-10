@@ -801,6 +801,92 @@ def create_app():
             "position": position
         }), 201
     
+    # POST /api/identify-document/<id>  (multipart/form-data)
+    @app.post("/api/identify-document/<int:document_id>")
+    @require_auth
+    def identify_document(document_id: int):
+        file = request.files.get("file")
+        method = request.form.get("method")
+        key = request.form.get("key")
+
+        # 1. All three inputs are required
+        if not file or not method or not key:
+            return jsonify({"error": "file, method and key are required"}), 400
+
+        # 2. Only the owner may use the document (same 404 if missing or not theirs)
+        try:
+            with get_engine().connect() as conn:
+                row = conn.execute(
+                    text("""
+                        SELECT id
+                        FROM Documents
+                        WHERE id = :id AND ownerid = :uid
+                        LIMIT 1
+                    """),
+                    {"id": document_id, "uid": int(g.user["id"])},
+                ).first()
+        except Exception:
+            app.logger.exception("identify-document: document lookup failed")
+            return jsonify({"error": "database error"}), 503
+
+        if not row:
+            return jsonify({"error": "document not found"}), 404
+
+        # 3. The method must be registered
+        if method not in WMUtils.METHODS:
+            return jsonify({"error": "watermarking method does not exist"}), 405
+
+        # 4. Check the size, then that it is a PDF
+        max_bytes = app.config["IDENTIFY_MAX_BYTES"]
+        data = file.read(max_bytes + 1)
+        if len(data) > max_bytes:
+            return jsonify({"error": "file too large"}), 413
+        if not data.startswith(b"%PDF-"):
+            return jsonify({"error": "file is not a PDF"}), 400
+
+        # 5. Read the watermark directly from memory
+        try:
+            secret = WMUtils.read_watermark(method=method, pdf=data, key=key)
+        except Exception:
+            app.logger.info("identify-document: could not read a watermark")
+            secret = None
+
+        if not secret:
+            return jsonify({"error": "could not read a watermark"}), 422
+
+        # 6. Find versions of this document made with the same method
+        try:
+            with get_engine().connect() as conn:
+                versions = conn.execute(
+                    text("""
+                        SELECT id, intended_for, secret
+                        FROM Versions
+                        WHERE documentid = :did AND method = :method
+                    """),
+                    {"did": document_id, "method": method},
+                ).all()
+        except Exception:
+            app.logger.exception("identify-document: version lookup failed")
+            return jsonify({"error": "database error"}), 503
+
+        # Compare in Python: the database comparison ignores upper/lower case
+        matches = [
+            {"versionid": int(v.id), "intended_for": v.intended_for}
+            for v in versions
+            if v.secret == secret
+        ]
+
+        return jsonify({
+            "documentid": document_id,
+            "method": method,
+            "secret": secret,
+            "matches": matches,
+        }), 200
+
+    @app.errorhandler(413)
+    def handle_too_large(e):
+        return jsonify({"error": "request too large"}), 413
+
     @app.errorhandler(RMAPError)
     def handle_rmap_error(e):
         return jsonify({"error": str(e)}), 400
