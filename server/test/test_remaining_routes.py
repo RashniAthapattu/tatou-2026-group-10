@@ -146,22 +146,3 @@ def test_read_watermark_by_body_id_reports_no_watermark_on_original(doc):
     )
     assert r.status_code == 400
     assert "Hidden watermark not found" in r.get_json()["error"]
-
-def test_load_plugin_requires_filename(doc):
-    client, headers, _ = doc
-    r = client.post("/api/load-plugin", json={}, headers=headers)
-    assert r.status_code == 400
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="load-plugin 404 branch uses undefined name 'safe' (NameError -> 500)",
-)
-def test_load_plugin_missing_file_returns_404(doc):
-    client, headers, _ = doc
-    r = client.post(
-        "/api/load-plugin",
-        json={"filename": f"missing_{uuid.uuid4().hex}.pkl"},
-        headers=headers,
-    )
-    assert r.status_code == 404

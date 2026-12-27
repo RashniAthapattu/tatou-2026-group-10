@@ -17,6 +17,7 @@ services:
       - DB_PASSWORD=${MARIADB_PASSWORD}
       - FLAG_2=${FLAG_2}
       - RMAP_SERVER_PASSPHRASE=${RMAP_SERVER_PASSPHRASE}
+      - SECRET_KEY=${SECRET_KEY:?SECRET_KEY must be set in .env}
     depends_on:
       db:
         condition: service_healthy
