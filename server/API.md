@@ -533,3 +533,6 @@ This endpoint reads the watermark of a leaked PDF and returns the versions of th
  * R3: The endpoint MUST return status 405 when the watermarking method does not exist.
  * R4: The endpoint MUST return status 400 when the uploaded file is not a valid PDF.
  * R5: Error messages MUST NOT reveal internal details such as SQL, file paths or the key.
+ * R6: The endpoint MUST return status 400 when the file, method or key is missing.
+ * R7: The endpoint MUST compare secrets exactly, including upper and lower case.
+ * R8: The endpoint MUST only return versions of the given document that were made with the given method.
