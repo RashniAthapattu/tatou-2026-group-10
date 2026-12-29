@@ -856,6 +856,61 @@ def create_app():
             "method": method,
             "position": position
         }), 201
+
+    # POST /api/identify-document/<id>
+    @app.post("/api/identify-document/<int:document_id>")
+    @require_auth
+    def identify_document(document_id: int):
+        user_id = g.user["id"]
+
+        # R2: find the document, but only if it belongs to this user
+        query = text("SELECT id FROM Documents WHERE id = :id AND ownerid = :uid")
+        with get_engine().connect() as conn:
+            row = conn.execute(query, {"id": document_id, "uid": user_id}).first()
+
+        if not row:
+            return jsonify({"error": "document not found"}), 404
+
+        # Get what the user sent
+        file = request.files.get("file")
+        method = request.form.get("method")
+        key = request.form.get("key")
+
+        if not file or not method or not key:
+            return jsonify({"error": "file, method and key are required"}), 400
+
+        # R3: the method must exist
+        if method not in WMUtils.METHODS:
+            return jsonify({"error": "unknown watermarking method"}), 405
+
+        # R4: the file must be a PDF
+        pdf = file.read()
+        if not pdf.startswith(b"%PDF-"):
+            return jsonify({"error": "file is not a PDF"}), 400
+
+        # Read the hidden mark. A broken PDF or a wrong key ends up in except
+        try:
+            secret = WMUtils.read_watermark(method=method, pdf=pdf, key=key)
+        except Exception:
+            return jsonify({"error": "could not read a watermark"}), 400
+
+        # Get the versions of this document made with this method
+        query = text("SELECT id, intended_for, secret FROM Versions WHERE documentid = :id AND method = :method")
+        with get_engine().connect() as conn:
+            versions = conn.execute(query, {"id": document_id, "method": method}).all()
+
+        # Keep only the versions with exactly the same mark
+        matches = []
+        for v in versions:
+            if v.secret == secret:
+                matches.append({"versionid": v.id, "intended_for": v.intended_for})
+
+        return jsonify({
+            "documentid": document_id,
+            "method": method,
+            "secret": secret,
+            "matches": matches,
+        }), 200
     
     @app.errorhandler(RMAPError)
     def handle_rmap_error(e):
