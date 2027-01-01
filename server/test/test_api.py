@@ -239,3 +239,19 @@ def test_identify_document_does_not_expose_database_errors(
     assert "sqlite" not in response.json["error"].lower()
 
     broken_engine.dispose()
+
+
+def test_identify_document_rejects_oversized_pdf(test_db):
+    oversized_content = b"%PDF-1.4\n" + (
+        b"A" * (10 * 1024 * 1024)
+    )
+
+    client = app.test_client()
+    response = client.post(
+        "/api/identify-document/1",
+        data=pdf_upload(oversized_content),
+        headers=auth_headers(),
+    )
+
+    assert response.status_code == 400
+    assert "error" in response.json
