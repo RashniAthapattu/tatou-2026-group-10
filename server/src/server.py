@@ -1,9 +1,11 @@
 import os
 import io
 import hashlib
+import secrets
 import datetime as dt
 from pathlib import Path
 from functools import wraps
+
 
 from flask import Flask, jsonify, request, g, send_file
 from werkzeug.utils import secure_filename
@@ -36,6 +38,9 @@ def create_app():
     app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "dev-secret-change-me")
     app.config["STORAGE_DIR"] = Path(os.environ.get("STORAGE_DIR", "./storage")).resolve()
     app.config["TOKEN_TTL_SECONDS"] = int(os.environ.get("TOKEN_TTL_SECONDS", "86400"))
+
+    # Reject uploads larger than 50 MB
+    app.config["MAX_CONTENT_LENGTH"] = 50 * 1024 * 1024
 
     app.config["DB_USER"] = os.environ.get("DB_USER", "tatou")
     app.config["DB_PASSWORD"] = os.environ.get("DB_PASSWORD", "tatou")
@@ -427,7 +432,7 @@ def create_app():
             return jsonify({"error": f"database error: {str(e)}"}), 503
 
         # Don’t leak whether a doc exists for another user
-        if not row:
+        if not row or row.link != link:
             return jsonify({"error": "document not found"}), 404
 
         file_path = Path(row.path)
@@ -596,10 +601,10 @@ def create_app():
                     text("""
                         SELECT id, name, path
                         FROM Documents
-                        WHERE id = :id
+                        WHERE id = :id AND ownerid = :uid
                         LIMIT 1
                     """),
-                    {"id": doc_id},
+                    {"id": doc_id, "uid": int(g.user["id"])},
                 ).first()
         except Exception as e:
             return jsonify({"error": f"database error: {str(e)}"}), 503
@@ -653,7 +658,8 @@ def create_app():
         dest_dir.mkdir(parents=True, exist_ok=True)
 
         candidate = f"{base_name}__{intended_slug}.pdf"
-        dest_path = dest_dir / candidate
+        link_token = secrets.token_hex(20)
+        dest_path = dest_dir / f"{link_token}.pdf"
 
         # write bytes
         try:
@@ -661,9 +667,6 @@ def create_app():
                 f.write(wm_bytes)
         except Exception as e:
             return jsonify({"error": f"failed to write watermarked file: {e}"}), 500
-
-        # link token = sha1(watermarked_file_name)
-        link_token = hashlib.sha1(candidate.encode("utf-8")).hexdigest()
 
         try:
             with get_engine().begin() as conn:
@@ -811,16 +814,16 @@ def create_app():
         if not method or not isinstance(key, str):
             return jsonify({"error": "method, and key are required"}), 400
 
-        # lookup the document; FIXME enforce ownership
+        # lookup the document; enforce ownership (error fixed)
         try:
             with get_engine().connect() as conn:
                 row = conn.execute(
                     text("""
                         SELECT id, name, path
                         FROM Documents
-                        WHERE id = :id
+                        WHERE id = :id AND ownerid = :uid
                     """),
-                    {"id": doc_id},
+                    {"id": doc_id, "uid": int(g.user["id"])},
                 ).first()
         except Exception as e:
             return jsonify({"error": f"database error: {str(e)}"}), 503
@@ -856,6 +859,61 @@ def create_app():
             "method": method,
             "position": position
         }), 201
+
+    # POST /api/identify-document/<id>
+    @app.post("/api/identify-document/<int:document_id>")
+    @require_auth
+    def identify_document(document_id: int):
+        user_id = g.user["id"]
+
+        # R2: find the document, but only if it belongs to this user
+        query = text("SELECT id FROM Documents WHERE id = :id AND ownerid = :uid")
+        with get_engine().connect() as conn:
+            row = conn.execute(query, {"id": document_id, "uid": user_id}).first()
+
+        if not row:
+            return jsonify({"error": "document not found"}), 404
+
+        # Get what the user sent
+        file = request.files.get("file")
+        method = request.form.get("method")
+        key = request.form.get("key")
+
+        if not file or not method or not key:
+            return jsonify({"error": "file, method and key are required"}), 400
+
+        # R3: the method must exist
+        if method not in WMUtils.METHODS:
+            return jsonify({"error": "unknown watermarking method"}), 405
+
+        # R4: the file must be a PDF
+        pdf = file.read()
+        if not pdf.startswith(b"%PDF-"):
+            return jsonify({"error": "file is not a PDF"}), 400
+
+        # Read the hidden mark. A broken PDF or a wrong key ends up in except
+        try:
+            secret = WMUtils.read_watermark(method=method, pdf=pdf, key=key)
+        except Exception:
+            return jsonify({"error": "could not read a watermark"}), 400
+
+        # Get the versions of this document made with this method
+        query = text("SELECT id, intended_for, secret FROM Versions WHERE documentid = :id AND method = :method")
+        with get_engine().connect() as conn:
+            versions = conn.execute(query, {"id": document_id, "method": method}).all()
+
+        # Keep only the versions with exactly the same mark
+        matches = []
+        for v in versions:
+            if v.secret == secret:
+                matches.append({"versionid": v.id, "intended_for": v.intended_for})
+
+        return jsonify({
+            "documentid": document_id,
+            "method": method,
+            "secret": secret,
+            "matches": matches,
+        }), 200
     
     @app.errorhandler(RMAPError)
     def handle_rmap_error(e):

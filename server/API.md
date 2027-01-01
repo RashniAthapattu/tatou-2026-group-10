@@ -17,6 +17,7 @@
 - [get-version](#get-version) — **GET** `/api/get-version/<link>`
 - [get-watermarking_methods](#get-watermarking-methods) — **GET** `/api/get-watermarking-methods`
 - [healthz](#healthz) — **GET** `/healthz`
+- [identify-document](#identify-document) — **POST** `/api/identify-document/<int:document_id>`
 - [list-all-versions](#list-all-versions) — **GET** `/api/list-all-versions`
 - [list-documents](#list-documents) — **GET** `/api/list-documents`
 - [list-versions](#list-versions)
@@ -493,3 +494,46 @@ should decrypt to:
 
 **Specification**
  * `get-version/<result>` SHOULD point to a watermarked version of a PDF specific to the group authenticated by the public key of the client.
+
+ ## identify-document
+
+**Description**  
+This endpoint reads the watermark of a leaked PDF and returns the versions of the document that match it.
+
+**Path**
+`POST /api/identify-document/<int:document_id>`
+
+`document_id` is the ID of the original document.
+
+**Parameters** (sent as `multipart/form-data`)
+```json
+{
+    "file": <pdf file>,
+    "method": <string>,
+    "key": <string>,
+    "position": <string> (optional)
+}
+```
+
+**Return** (status 200)
+```json
+{
+    "documentid": <int>,
+    "method": <string>,
+    "secret": <string>,
+    "matches": [
+        { "versionid": <int>, "intended_for": <string> }
+    ]
+}
+```
+
+**Specification**
+ * R1: The identify-document endpoint MUST reject requests without a valid login token with status 401.
+ * R2: The endpoint MUST return the same 404 response when the document does not exist and when it belongs to another user.
+ * R3: The endpoint MUST return status 405 when the watermarking method does not exist.
+ * R4: The endpoint MUST return status 400 when the uploaded file is not a valid PDF.
+ * R5: Error messages MUST NOT reveal internal details such as SQL, file paths or the key.
+ * R6: The endpoint MUST return status 400 when the file, method or key is missing.
+ * R7: The endpoint MUST compare secrets exactly, including upper and lower case.
+ * R8: The endpoint MUST only return versions of the given document that were made with the given method.
+* R9: The endpoint MUST reject requests larger than 50 MB with status 413.
