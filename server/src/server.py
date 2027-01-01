@@ -1,9 +1,11 @@
 import os
 import io
 import hashlib
+import secrets
 import datetime as dt
 from pathlib import Path
 from functools import wraps
+
 
 from flask import Flask, jsonify, request, g, send_file
 from werkzeug.utils import secure_filename
@@ -36,6 +38,9 @@ def create_app():
     app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "dev-secret-change-me")
     app.config["STORAGE_DIR"] = Path(os.environ.get("STORAGE_DIR", "./storage")).resolve()
     app.config["TOKEN_TTL_SECONDS"] = int(os.environ.get("TOKEN_TTL_SECONDS", "86400"))
+
+    # Reject uploads larger than 50 MB
+    app.config["MAX_CONTENT_LENGTH"] = 50 * 1024 * 1024
 
     app.config["DB_USER"] = os.environ.get("DB_USER", "tatou")
     app.config["DB_PASSWORD"] = os.environ.get("DB_PASSWORD", "tatou")
@@ -427,7 +432,7 @@ def create_app():
             return jsonify({"error": f"database error: {str(e)}"}), 503
 
         # Don’t leak whether a doc exists for another user
-        if not row:
+        if not row or row.link != link:
             return jsonify({"error": "document not found"}), 404
 
         file_path = Path(row.path)
@@ -653,7 +658,8 @@ def create_app():
         dest_dir.mkdir(parents=True, exist_ok=True)
 
         candidate = f"{base_name}__{intended_slug}.pdf"
-        dest_path = dest_dir / candidate
+        link_token = secrets.token_hex(20)
+        dest_path = dest_dir / f"{link_token}.pdf"
 
         # write bytes
         try:
@@ -661,9 +667,6 @@ def create_app():
                 f.write(wm_bytes)
         except Exception as e:
             return jsonify({"error": f"failed to write watermarked file: {e}"}), 500
-
-        # link token = sha1(watermarked_file_name)
-        link_token = hashlib.sha1(candidate.encode("utf-8")).hexdigest()
 
         try:
             with get_engine().begin() as conn:

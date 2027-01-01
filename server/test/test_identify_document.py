@@ -9,7 +9,6 @@ from test_remaining_routes import minimal_pdf, new_user
 
 KEY = "my-key"
 
-
 # ---------- Helpers ----------
 
 def upload(client, headers):
@@ -159,3 +158,17 @@ def test_stranger_cannot_read_a_watermark(owner):
     body = {"method": "toy-eof", "key": KEY}
     r = client.post(f"/api/read-watermark/{doc_id}", json=body, headers=stranger)
     assert r.status_code == 404
+
+def test_too_large_file_is_rejected(owner, monkeypatch):
+    client, headers, doc_id = owner
+    monkeypatch.setitem(app.config, "MAX_CONTENT_LENGTH", 100)
+    r = identify(client, headers, doc_id, marked_pdf("A123"))
+    assert r.status_code == 413
+
+def test_bash_method_does_not_run_commands(owner):
+    client, headers, doc_id = owner
+    evil = '"; echo HACKED; echo "'
+    pdf = marked_pdf(evil, "bash-bridge-eof")
+    r = identify(client, headers, doc_id, pdf, method="bash-bridge-eof")
+    assert r.status_code == 200
+    assert r.get_json()["secret"] == evil
