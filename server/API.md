@@ -26,6 +26,8 @@
 - [read-watermark](#read-watermark)
   - **POST** `/api/read-watermark/<int:document_id>`
   - **POST** `/api/read-watermark`
+- [identify-document](#identify-document)
+  - **POST** `/api/identify-document/<int:document_id>`
 - [upload-document](#upload-document) — **POST** `/api/upload-document`
 - [rmap-initiate](#rmap-initiate) — **POST** `/api/rmap-initiate`
 - [rmap-get-link](#rmap-get-link) — **POST** `/api/rmap-get-link`
@@ -348,6 +350,60 @@ This endpoint reads information contain in a pdf document's watermark with the p
 **Specification**
  * The endpoint MUST return the secret read in the document.
 
+
+## identify-document
+
+**Description**
+
+This endpoint identifies the recipient of a watermarked PDF by reading its watermark and comparing the extracted secret with stored document versions.
+
+**Path**
+
+`POST /api/identify-document/<int:document_id>`
+
+**Parameters**
+
+The endpoint accepts `multipart/form-data`:
+
+| Parameter | Type | Required |
+|---|---|---|
+| `file` | PDF file | Yes |
+| `method` | string | Yes |
+| `key` | string | Yes |
+| `position` | string | No |
+
+**Return**
+
+HTTP 200:
+
+```json
+{
+  "documentid": 1,
+  "method": "toy-eof",
+  "secret": "example-secret",
+  "matches": [
+    {
+      "versionid": 2,
+      "intended_for": "Recipient"
+    }
+  ]
+}
+```
+
+If no matching version exists, `matches` is an empty array.
+
+Errors return JSON containing an `error` field. An unknown watermarking method returns HTTP 405.
+
+**Specification**
+
+- The endpoint MUST require authentication using a valid bearer token.
+- The endpoint MUST verify that the authenticated user owns the requested document.
+- The endpoint MUST reject missing, empty, oversized, or invalid PDF uploads.
+- The endpoint MUST reject requests with missing or invalid required parameters.
+- The endpoint MUST return HTTP 405 when the requested watermarking method does not exist.
+- The endpoint MUST match versions using the requested document ID, watermarking method, and extracted secret.
+- The endpoint MUST NOT return versions belonging to another document.
+- The endpoint MUST NOT expose internal database errors, file paths, or stack traces in error responses.
 
    ## create-watermark
  

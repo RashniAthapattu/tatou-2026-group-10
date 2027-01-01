@@ -810,6 +810,107 @@ def create_app():
             "position": position
         }), 201
 
+        # POST /api/identify-document/<document_id>
+    @app.post("/api/identify-document/<int:document_id>")
+    @require_auth
+    def identify_document(document_id: int):
+        # Read multipart form fields
+        uploaded_file = request.files.get("file")
+        method = request.form.get("method")
+        key = request.form.get("key")
+        position = request.form.get("position") or None
+
+        # Validate required inputs
+        if uploaded_file is None or not uploaded_file.filename:
+            return jsonify({"error": "PDF file is required"}), 400
+
+        if not isinstance(method, str) or not method.strip():
+            return jsonify({"error": "method is required"}), 400
+
+        if not isinstance(key, str) or not key:
+            return jsonify({"error": "key is required"}), 400
+
+        if position is not None and len(position) > 100:
+            return jsonify({"error": "invalid position"}), 400
+
+        # Check that the watermarking method exists
+        try:
+            WMUtils.get_method(method)
+        except KeyError:
+            return jsonify({"error": "unknown watermarking method"}), 405
+
+        # Read and validate uploaded PDF
+        try:
+            pdf_bytes = uploaded_file.read(10 * 1024 * 1024 + 1)
+
+            if not pdf_bytes or len(pdf_bytes) > 10 * 1024 * 1024:
+                return jsonify({"error": "PDF is empty or too large"}), 400
+
+            if not pdf_bytes.startswith(b"%PDF-"):
+                return jsonify({"error": "uploaded file is not a valid PDF"}), 400
+
+        except Exception:
+            return jsonify({"error": "could not read uploaded PDF"}), 400
+
+        # Verify that the authenticated user owns the document
+        try:
+            with get_engine().connect() as conn:
+                document = conn.execute(
+                    text("""
+                        SELECT id
+                        FROM Documents
+                        WHERE id = :document_id
+                          AND ownerid = :owner_id
+                    """),
+                    {
+                        "document_id": document_id,
+                        "owner_id": g.user["id"],
+                    },
+                ).first()
+
+                if not document:
+                    return jsonify({"error": "document not found"}), 404
+
+                # Extract the watermark from the uploaded PDF
+                secret = WMUtils.read_watermark(
+                    method=method,
+                    pdf=pdf_bytes,
+                    key=key,
+                )
+
+                # Find versions matching the document, method and secret
+                matches = conn.execute(
+                    text("""
+                        SELECT id AS versionid, intended_for
+                        FROM Versions
+                        WHERE documentid = :document_id
+                          AND method = :method
+                          AND secret = :secret
+                        ORDER BY id
+                    """),
+                    {
+                        "document_id": document_id,
+                        "method": method,
+                        "secret": secret,
+                    },
+                ).all()
+
+        except Exception:
+            return jsonify({"error": "could not identify document"}), 400
+
+        # Return the identification result
+        return jsonify({
+            "documentid": document_id,
+            "method": method,
+            "secret": secret,
+            "matches": [
+                {
+                    "versionid": int(row.versionid),
+                    "intended_for": row.intended_for,
+                }
+                for row in matches
+            ],
+        }), 200
     return app
     
 
