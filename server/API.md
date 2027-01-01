@@ -536,3 +536,4 @@ This endpoint reads the watermark of a leaked PDF and returns the versions of th
  * R6: The endpoint MUST return status 400 when the file, method or key is missing.
  * R7: The endpoint MUST compare secrets exactly, including upper and lower case.
  * R8: The endpoint MUST only return versions of the given document that were made with the given method.
+* R9: The endpoint MUST reject requests larger than 50 MB with status 413.
