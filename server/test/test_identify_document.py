@@ -140,3 +140,22 @@ def test_r8_other_method_does_not_match(owner):
     r = identify(client, headers, doc_id, marked_pdf("A123", "hidden-comment"), method="hidden-comment")
     assert r.status_code == 200
     assert r.get_json()["matches"] == []
+
+
+
+# ---------- Related problems----------
+
+def test_stranger_cannot_add_a_fake_version(owner):
+    client, headers, doc_id = owner
+    stranger = new_user(client)
+    body = {"method": "toy-eof", "key": KEY, "secret": "B456", "intended_for": "Charlie"}
+    r = client.post(f"/api/create-watermark/{doc_id}", json=body, headers=stranger)
+    assert r.status_code == 404
+
+
+def test_stranger_cannot_read_a_watermark(owner):
+    client, headers, doc_id = owner
+    stranger = new_user(client)
+    body = {"method": "toy-eof", "key": KEY}
+    r = client.post(f"/api/read-watermark/{doc_id}", json=body, headers=stranger)
+    assert r.status_code == 404
