@@ -2,9 +2,13 @@ from __future__ import annotations
 
 from typing import Final
 
+import hashlib
+import hmac
+
 import pymupdf
 
 from watermarking_method import (
+    InvalidKeyError,
     SecretNotFoundError,
     WatermarkingMethod,
     load_pdf_bytes,
@@ -43,7 +47,13 @@ class MetadataWatermark(WatermarkingMethod):
             doc.new_page()
 
         metadata = doc.metadata or {}
-        metadata[self._FIELD] = self._PREFIX + secret
+        signature = hmac.new(
+            key.encode("utf-8"),
+            secret.encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
+
+        metadata[self._FIELD] = self._PREFIX + secret + ":" + signature
 
         doc.set_metadata(metadata)
         output = doc.tobytes()
@@ -65,14 +75,32 @@ class MetadataWatermark(WatermarkingMethod):
         data = load_pdf_bytes(pdf)
         doc = pymupdf.open(stream=data, filetype="pdf")
 
-        metadata = doc.metadata or {}
-        value = metadata.get(self._FIELD, "")
-        doc.close()
+        try:
+            metadata = doc.metadata or {}
+            value = metadata.get(self._FIELD, "")
+        finally:
+            doc.close()
 
         if not isinstance(value, str) or not value.startswith(self._PREFIX):
             raise SecretNotFoundError("No metadata watermark found")
 
-        return value[len(self._PREFIX):]
+        payload = value[len(self._PREFIX):]
+
+        try:
+            secret, stored_signature = payload.rsplit(":", 1)
+        except ValueError:
+            raise SecretNotFoundError("Invalid metadata watermark") from None
+
+        expected_signature = hmac.new(
+            key.encode("utf-8"),
+            secret.encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
+
+        if not hmac.compare_digest(stored_signature, expected_signature):
+            raise InvalidKeyError("Invalid watermark key")
+
+        return secret
 
 
 __all__ = ["MetadataWatermark"]

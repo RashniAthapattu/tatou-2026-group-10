@@ -80,3 +80,31 @@ class TestAllWatermarkingMethods:
         assert isinstance(extracted, str), f"{method_name}: read_secret must return str"
         assert extracted == secret, f"{method_name}: read_secret should return the exact embedded secret"
 
+    def test_metadata_watermark_rejects_wrong_key(
+        self,
+        method_name: str,
+        impl: object,
+        sample_pdf_path: Path,
+        secret: str,
+        key: str,
+        tmp_path: Path,
+ ):
+        if method_name != "metadata-watermark":
+            pytest.skip("Only applies to metadata-watermark")
+
+        wm_impl = _as_instance(impl)
+
+        out_pdf = tmp_path / "metadata_watermarked.pdf"
+        out_pdf.write_bytes(
+            wm_impl.add_watermark(
+                 sample_pdf_path,
+                 secret=secret,
+                 key=key,
+                 position=None,
+            )
+        )
+
+        from watermarking_method import InvalidKeyError
+
+        with pytest.raises(InvalidKeyError):
+            wm_impl.read_secret(out_pdf, key="wrong-key")
